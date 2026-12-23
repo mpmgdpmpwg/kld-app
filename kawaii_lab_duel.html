@@ -385,6 +385,7 @@ button.rm.re{background:linear-gradient(180deg,rgba(255,255,255,.30) 0,rgba(255,
 
 /* ---------- quieter modes ---------- */
 .lite .panel,.lite .wal,.lite .chip.on{box-shadow:0 0 0 1px rgba(124,92,178,.14)}.lite .gem,.lite .sp .crest,.lite .sp.pk1 img,.lite .rkbig .crest{filter:none}
+.devpw{margin-top:14px;text-align:center;font:800 22px/1 var(--fd);letter-spacing:.4em;text-indent:.4em;-webkit-text-security:disc}.deverr{min-height:20px;margin:7px 0 0;text-align:center;font-size:12.5px;font-weight:700;color:#d0325f}
 </style>
 </head>
 <body>
@@ -2451,6 +2452,9 @@ function generate(s, cid) {
   s.kawaii -= cost; s.owned[cid] = (s.owned[cid] || 0) + 1; s.registered[cid] = true; s.ach.flags.generated = true;
   return { ok: true, cost };
 }
+/* developer mode: change the save directly; the caller writes it */
+function devAllCards(s) { let kinds = 0, cards = 0; for (const c of DATA.cards) { const h = s.owned[c.id] || 0; if (h < 4) { kinds++; cards += 4 - h; s.owned[c.id] = 4; } s.registered[c.id] = true; } return { kinds, cards }; }
+function devTickets(s, n) { s.tickets += n; return s.tickets; }
 function registeredCount(s) { return Object.keys(s.registered).filter(k => s.registered[k] && CARDS[k]).length; }
 
 /* ---------- packs ---------- */
@@ -2652,7 +2656,7 @@ K.Meta = {
   dayKey, weekKey, newSave, migrate, refreshPeriods, Store,
   rankInfo, divKeysBetween, cpuLevelFor, pickCpuDeck, noteCpuDeck, allDecks, deckById, DECK_ODDS,
   monthKey, streakRate, streakBonus, SEASON_REWARD, seasonReward, seasonName, seasonDaysLeft, seasonUnclaimed, claimSeason, rollSeason,
-  addCard, protectedCount, dismantleable, dismantle, generate, registeredCount,
+  devAllCards, devTickets, addCard, protectedCount, dismantleable, dismantle, generate, registeredCount,
   rollPack, freeLeft, packCost, openPacks,
   recipeCards, deckTotal, deckStats, validateDeck, deckToList, isOriginal, createDeck, saveDeck, deleteDeck, copyDeck, chooseStarter,
   missionList, claim, claimAll, claimableCount, rewardText, applyMatch, exportText, importText
@@ -5251,6 +5255,27 @@ function openMissions(tab) {
 
 /* ---------------- SETTINGS ---------------- */
 App.ACT.settings = () => openSettings();
+/* developer mode: opened with a password, stays open until the page is loaded again */
+const DEV_PASS = '0112'; let devOn = false;
+function devPassword() {
+  return new Promise(res => {
+    const ov = App.open(`<h3>開発者モード</h3><p class="dtext">パスワードを入力してください</p><input class="inp devpw" id="dpw" type="text" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="パスワード"><p class="deverr" role="alert"></p><div class="btnrow"><button class="btn ghost" data-r="0">キャンセル</button><button class="btn primary" data-r="1">開く</button></div>`, { center: true, onClose: () => res(devOn) }), inp = ov.querySelector('#dpw'), er = ov.querySelector('.deverr');
+    const go = () => { if (inp.value.normalize('NFKC').trim() === DEV_PASS) { devOn = true; Audio2.play('lock'); inp.blur(); return ov.close(); } Audio2.play('back'); er.textContent = 'パスワードが違います'; inp.value = ''; inp.focus(); };
+    setTimeout(() => inp.focus(), 60); inp.addEventListener('input', () => { er.textContent = ''; }); inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    ov.querySelector('[data-r="0"]').addEventListener('click', () => { Audio2.play('back'); ov.close(); }); ov.querySelector('[data-r="1"]').addEventListener('click', go);
+  });
+}
+function bindDev(box) {
+  const draw = () => {
+    const s = S(), full = ALL.filter(c => (s.owned[c] || 0) >= 4).length;
+    box.innerHTML = !devOn ? `<div class="srow"><span>開発者モード<small>パスワードが必要です</small></span><button class="btn xs ghost" id="devopen">開く</button></div>`
+      : `<div class="srow"><span>全カードを4枚所持<small>4枚そろっているカード ${full}/${ALL.length}種</small></span><button class="btn xs primary" id="devcards" ${full === ALL.length ? 'disabled' : ''}>${full === ALL.length ? '所持済み' : '4枚にする'}</button></div><div class="srow"><span>ガチャチケット<small>通常パックチケット ${s.tickets.toLocaleString()}枚</small></span><button class="btn xs primary" id="devtix">＋100枚</button></div>`;
+    const on = (id, fn) => { const b = box.querySelector(id); if (b) b.addEventListener('click', fn); };
+    on('#devopen', async () => { if (await devPassword()) draw(); });
+    on('#devcards', async () => { if (!await App.confirm('全カードを4枚所持', '125種すべてを4枚ずつにします。\n元の所持枚数には戻せません。', '4枚にする')) return; const r = M.devAllCards(S()); App.persist(); Audio2.play('coin'); App.toast(`${r.kinds}種・${r.cards}枚を追加しました`); draw(); });
+    on('#devtix', () => { M.devTickets(S(), 100); App.persist(); Audio2.play('coin'); App.toast('チケットを100枚追加しました'); draw(); });
+  }; draw();
+}
 function openSettings() {
   const s = S(), st = s.settings;
   const winRate = s.stats.played ? Math.round(s.stats.wins / s.stats.played * 100) : 0;
@@ -5266,9 +5291,10 @@ function openSettings() {
       <input type="file" id="fimg" accept="image/*" class="hide"><input type="file" id="faud" accept="audio/*" class="hide">`)}
     ${sec('save', 'セーブデータ', `<div class="srow btns"><button class="btn xs ghost" id="exp">テキストに書き出す</button><button class="btn xs ghost" id="dl">ファイルに保存</button><button class="btn xs" id="imp">テキストから読み込む</button><button class="btn xs" id="fimpb">ファイルから読み込む</button><input type="file" id="fimp" accept=".json,application/json,text/plain" class="hide"></div>
       <div class="srow"><textarea class="io" id="io" placeholder="書き出したテキストがここに出ます。読み込むときは、ここに貼り付けてください。"></textarea></div><div class="srow btns"><button class="btn xs warn" id="reset">データをリセット</button></div>`)}
+    <section class="set" id="devsec"><h4>${IC.lock}開発者モード</h4><div class="panel"></div></section>
     <div class="verl" id="ver">KAWAII LAB. DUEL v${K.UI.VERSION}・save schema ${M.SCHEMA}<br>個人用の非公式ファンメイドゲーム</div></div>`;
   const ov = App.open(html, { onClose: () => { s.profile.name = (ov.querySelector('#pname').value.trim() || 'プロデューサー').slice(0, 12); App.persist(); App.refresh(); } });
-  const q = sel => ov.querySelector(sel);
+  const q = sel => ov.querySelector(sel); bindDev(q('#devsec .panel'));
   const fill = e => { e.target.style.setProperty('--v', e.target.value * 100 + '%'); e.target.nextElementSibling.textContent = Math.round(e.target.value * 100); }; q('#vbgm').addEventListener('input', fill); q('#vse').addEventListener('input', fill); ov.addEventListener('click', e => { const b = e.target.closest('.btn'); if (b && !b.disabled) Audio2.play('tap'); });
   q('#poshi').addEventListener('click', () => { ov.close(); openOshiPicker(); });
   q('#retryBgm').addEventListener('click',()=>{Audio2.restartBGM();q('#bgmStatus').textContent=Audio2.statusBGM();});
