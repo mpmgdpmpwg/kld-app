@@ -96,6 +96,9 @@ input,textarea{-webkit-user-select:text;user-select:text}img{display:block;-webk
 .card.song .c-art[data-art-kind="mv_thumbnail"] .c-mv-crop{position:absolute;inset:0;overflow:hidden}
 .card.lg.song .c-art[data-art-kind="mv_thumbnail"] .c-mv-crop{bottom:calc(var(--ph,4.1em) + 1.1em)}
 .card.song .c-art[data-art-kind="mv_thumbnail"] .c-mv-crop img:not(.art-unavailable){position:absolute;left:0;top:50%;width:100%;height:136.363636%;object-fit:cover;object-position:50% 50%;transform:translateY(-50%);display:block}
+/* The new SEC thumbnails are already wide and do not contain letterboxing. */
+.card.song .c-art[data-mv-wide="1"] .c-mv-crop img:not(.art-unavailable){height:100%;object-position:var(--art-pos,50% 50%)}
+.card.lg.song .c-art[data-mv-wide="1"] .c-mv-crop img:not(.art-unavailable){object-position:var(--art-lg-pos,50% 50%)}
 
 /* ---------- card viewer ---------- */
 .cv{position:absolute;inset:0;z-index:100;display:flex;flex-direction:column;padding:calc(var(--sat) + 10px) 18px calc(var(--sab) + 12px)}.cv-scrim{position:absolute;inset:0;background:radial-gradient(90% 60% at 50% 38%,rgba(62,34,104,.86),rgba(20,9,42,.95));opacity:0;transition:opacity .26s}.cv.dark .cv-scrim{background:radial-gradient(90% 60% at 50% 38%,rgba(48,24,88,.9),rgba(14,6,32,.96))}.cv-aura{position:absolute;left:50%;top:38%;width:150vmin;height:150vmin;margin:-75vmin 0 0 -75vmin;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ac,#ff8fc0) 55%,transparent),transparent 72%);opacity:0;transition:opacity .5s;pointer-events:none}.cv.in .cv-aura{opacity:.5}.cv[data-r=SR] .cv-aura{background:radial-gradient(closest-side,rgba(255,205,120,.55),transparent 72%)}.cv[data-r=SSR] .cv-aura{background:conic-gradient(from 0deg,#ff8fd0,#ffd98a,#9affdf,#9ac8ff,#cf9aff,#ff8fd0);-webkit-mask:radial-gradient(closest-side,#000 10%,transparent 74%);mask:radial-gradient(closest-side,#000 10%,transparent 74%);animation:spin 26s linear infinite}.cv[data-r=SEC] .cv-aura{background:repeating-conic-gradient(from 0deg,rgba(255,222,140,.9) 0 5deg,rgba(255,190,90,.12) 9deg 15deg);-webkit-mask:radial-gradient(closest-side,#000 8%,transparent 76%);mask:radial-gradient(closest-side,#000 8%,transparent 76%);animation:spin 60s linear infinite}.lite .cv-aura,.rm .cv-aura{animation:none!important}.cv-sh{position:absolute;inset:4%;border-radius:22px;background:rgba(8,2,20,.62);filter:blur(16px);transform:translateY(16px)}.lite .cv-sh{filter:none;opacity:.4}.cv.in .cv-scrim{opacity:1}
@@ -452,7 +455,7 @@ window.KLD_ASSETS = {
 };
 
 </script>
-<script src="./kawaii_lab_duel_art.js?v=02e21bea149e"></script>
+<script src="./kawaii_lab_duel_art.js?v=4a3fe1a14771"></script>
 <script src="./kawaii_lab_duel_bgm.js?v=e6195e33d38f"></script>
 <script>
 /* ==== data.js ==== */
@@ -2802,7 +2805,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
  * A SEC card (ID ending in -SEC) keeps its own frame and effects; absent a custom
  * SEC art entry, it uses the art of the SSR it belongs to.
  * Home/profile portraits are non-card appearances of existing photos.
- * All 125 card artworks live in kawaii_lab_duel_art.js (window.KLD_DUEL_ART_PACK) and are reconstructed as data URIs.
+ * All 145 card artworks (125 standard + 20 SEC) live in kawaii_lab_duel_art.js and are reconstructed as local blobs.
  * Without that file the game still runs, with its illustrations.
  * Original source URLs are retained as attribution metadata, not image dependencies.
  * Member photos are WebP, sized for the largest place they are shown at 3x (SSIMULACRA2 78+ against the source);
@@ -2858,8 +2861,9 @@ const ASSETS = G.KLD_ASSETS = G.KLD_ASSETS || {
 
 // Fill only empty artwork slots, preserving any explicit custom assets.
 for (const cid of Object.keys(BUILTIN_ART)) {
-  const a = BUILTIN_ART[cid], slot = a.type === 'song' ? ASSETS.songs : ASSETS.cards;
-  fillBuiltinArt(slot,cid,a);
+  const a = BUILTIN_ART[cid], d = CARDS[cid];
+  if (d && d.base_id) fillBuiltinArt(ASSETS.sec,d.base_id,a);
+  else fillBuiltinArt(a.type === 'song' ? ASSETS.songs : ASSETS.cards,cid,a);
 }
 for (const name of Object.keys(BUILTIN_PROFILE_CARD)) {
   const original=BUILTIN_ART[BUILTIN_PROFILE_CARD[name]];
@@ -2933,9 +2937,13 @@ function artURL(cid, sec) {
   if (d.member && (U['member:' + d.member] || ASSETS.members[d.member])) return U['member:' + d.member] || ASSETS.members[d.member];
   return null;
 }
+// Cache and resolve the actual artwork variant, not the shared rules ID.
+function artKey(cid, sec) {
+  const d = CARDS[cid], base = d && d.base_id || cid, variant = K.Engine.secId(base);
+  return (sec || (d && d.base_id)) && variant && BUILTIN_ART[variant] ? variant : base;
+}
 function artMeta(cid, sec) {
-  if (CARDS[cid] && CARDS[cid].base_id) return artMeta(CARDS[cid].base_id, true);
-  const a = BUILTIN_ART[cid]; return a && artURL(cid, sec) === a.url ? a : null;
+  const a = BUILTIN_ART[artKey(cid, sec)]; return a && artURL(cid, sec) === a.url ? a : null;
 }
 /* ---------- photos for small cards: the original, drawn once at the size it is shown (480px wide), so grids stay light ---------- */
 const Thumbs = {
@@ -2947,7 +2955,7 @@ const Thumbs = {
   want(img) { const cid = img.dataset.th; if (!cid) return; const t = this.map[cid] || (this.map[cid] = { w: [] }); if (t.url) return this.give(img, t.url); t.w.push(img); if (!t.on) { t.on = true; this.q.push(cid); this.pump(); } },
   give(img, url) { img.removeAttribute('data-th'); img.onload = null; img.src = url; },
   // prepare copies ahead of time; warmAll does the rest of the collection one by one while nothing else is going on
-  warm(cids) { for (const cid of cids.map(K.Engine.baseId)) { const t = this.map[cid] || (this.map[cid] = { w: [] }); if (!t.url && !t.on && BUILTIN_ART[cid] && artMeta(cid)) { t.on = true; this.q.push(cid); } } this.pump(); },
+  warm(cids) { for (const cid of cids.map(c => artKey(c))) { const t = this.map[cid] || (this.map[cid] = { w: [] }); if (!t.url && !t.on && BUILTIN_ART[cid] && artMeta(cid)) { t.on = true; this.q.push(cid); } } this.pump(); },
   warmAll(order, idle) { const L = order.slice(), step = () => { if (!L.length) return; if (document.hidden || !idle() || this.n || this.q.length) return setTimeout(step, 700); const c = L.shift(); if (this.map[c] && this.map[c].url) return step(); this.warm([c]); setTimeout(step, 140); }; step(); },
   // decode full-size photos before they are needed on stage; the returned list keeps them alive
   ready(list) { return list.map(([cid, sec]) => { const u = artURL(cid, sec); if (!u) return null; const i = new Image(); i.src = u; if (i.decode) i.decode().catch(() => {}); return i; }); },
@@ -3315,7 +3323,7 @@ const Trail = {
   text() { return this.list.map(x => { const d = new Date(x.t), z = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())} ${x.s}｜${x.a}`; }); }
 };
 
-K.UI = { VERSION, Trail, ASSETS, AssetDB, Audio2, IC, crest, MEMBER_COLOR, MEMBERS, GCOL, GROUP_ORDER, givenName, esc, artURL, artMeta, memberURL, resizeImage, Thumbs };
+K.UI = { VERSION, Trail, ASSETS, AssetDB, Audio2, IC, crest, MEMBER_COLOR, MEMBERS, GCOL, GROUP_ORDER, givenName, esc, artURL, artMeta, artKey, memberURL, resizeImage, Thumbs };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -3834,9 +3842,9 @@ function cardHTML(cid, o) {
   const size = o.size || 'sm', song = d.type === 'song', rar = isSec ? 'SEC' : d.rarity, k = o.kw || baseKw(d), mc = song ? GCOL[d.group_id] : MEMBER_COLOR[d.member];
   const cls = `card ${size} g-${d.group_id} r-${rar}${song ? ' song' : ''}${o.unowned ? ' unowned' : ''}${o.cls ? ' ' + o.cls : ''}`;
   const pw = o.power != null ? o.power : d.power, up = o.power != null && d.power != null ? (o.power > d.power ? ' up' : o.power < d.power ? ' dn' : '') : '';
-  const art = U.artMeta(bid, isSec), artAttrs = art ? ` data-art-kind="${art.kind}" data-asset-id="${art.asset_id}" style="--art-pos:${art.object_position};--art-lg-pos:${art.detail_position}"` : '';
+  const art = U.artMeta(bid, isSec), aid = U.artKey(bid, isSec), artAttrs = art ? ` data-art-kind="${art.kind}" data-asset-id="${art.asset_id}"${art.wide_mv ? ' data-mv-wide="1"' : ''} style="--art-pos:${art.object_position};--art-lg-pos:${art.detail_position}"` : '';
   // small faces show a copy of the photo at display size; large faces always use the original file
-  const small = (size === 'sm' || size === 'mini') && art && !o.full, artImg = small ? (U.Thumbs.map[bid] && U.Thumbs.map[bid].url ? `<img src="${U.Thumbs.map[bid].url}" alt="" draggable="false" decoding="async">` : `<img data-th="${bid}"${o.lazy ? ' data-lz="1"' : ''} src="${U.Thumbs.BLANK}" onload="KLD.UI.Thumbs.arrive(this)" alt="" draggable="false">`) : imgTag(U.artURL(bid, isSec), phURL(bid, isSec), '', o.lazy);
+  const small = (size === 'sm' || size === 'mini') && art && !o.full, artImg = small ? (U.Thumbs.map[aid] && U.Thumbs.map[aid].url ? `<img src="${U.Thumbs.map[aid].url}" alt="" draggable="false" decoding="async">` : `<img data-th="${aid}"${o.lazy ? ' data-lz="1"' : ''} src="${U.Thumbs.BLANK}" onload="KLD.UI.Thumbs.arrive(this)" alt="" draggable="false">`) : imgTag(U.artURL(bid, isSec), phURL(bid, isSec), '', o.lazy);
   const artContent = song && art && art.kind === 'mv_thumbnail' ? `<div class="c-mv-crop">${artImg}</div>` : artImg;
   let h = `<div class="c-frame"></div><div class="c-art"${artAttrs}>${artContent}</div>`;
   if (rar !== 'R' && size !== 'mini') h += `<div class="c-foil"></div>`;
@@ -5838,7 +5846,7 @@ async function boot() {
   App.applySettings();
   if (!G.KLD_DUEL_ART_PACK) setTimeout(() => App.toast('写真ファイル（kawaii_lab_duel_art.js）を読み込めませんでした'), 1200);
   const first = App.save.starter ? 'home' : 'starter';
-  App.bakeFoil = () => setTimeout(() => { if (!document.hidden) U.Foil.bake().catch(() => {}); const own = App.save.owned, dk = App.save.decks || [], first = new Set(dk.length ? Object.keys((dk.find(d => d.id === App.save.activeDeck) || dk[0]).cards || {}).map(E.baseId) : []); U.Thumbs.warmAll(K.DATA.cards.map(c => c.id).sort((a, b) => first.has(b) - first.has(a) || !!own[b] - !!own[a]), () => App.screen !== 'battle' && !document.querySelector('.popen,.cv')); }, 900);
+  App.bakeFoil = () => setTimeout(() => { if (!document.hidden) U.Foil.bake().catch(() => {}); const own = App.save.owned, dk = App.save.decks || [], first = new Set(dk.length ? Object.keys((dk.find(d => d.id === App.save.activeDeck) || dk[0]).cards || {}) : []); U.Thumbs.warmAll(K.DATA.cards.flatMap(c => E.secId(c.id) ? [c.id, E.secId(c.id)] : [c.id]).sort((a, b) => first.has(b) - first.has(a) || !!own[b] - !!own[a]), () => App.screen !== 'battle' && !document.querySelector('.popen,.cv')); }, 900);
   // the title is shown once per launch; whatever happens to it, the game itself always opens
   U.Title.show(first).catch(e => { console.error(e); U.Title.remove(); if (App.screen !== first) App.go(first); }).then(() => { App.bakeFoil(); if (stopped && App.store.loadBattle()) setTimeout(() => App.toast('前回の対戦は途中で止まりました。続きから再開できます'), 900); });
 }
